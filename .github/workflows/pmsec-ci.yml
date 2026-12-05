@@ -1,15 +1,6 @@
 name: pmsec ci
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'node/**'
-      - 'python/**'
-      - 'bash/**'
-      - 'powershell/**'
-      - 'conformance/**'
-      - '.github/workflows/pmsec-ci.yml'
   pull_request:
     paths:
       - 'node/**'
@@ -24,7 +15,7 @@ jobs:
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # pushes to main keep the self-hosted one.
+    # manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -49,7 +40,7 @@ jobs:
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # pushes to main keep the self-hosted one.
+    # manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -75,7 +66,7 @@ jobs:
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # pushes to main keep the self-hosted one.
+    # manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -99,7 +90,7 @@ jobs:
     timeout-minutes: 15
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # pushes to main keep the self-hosted one.
+    # manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -157,7 +148,7 @@ jobs:
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # pushes to main keep the self-hosted one.
+    # manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
