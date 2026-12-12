@@ -1,0 +1,8 @@
+{
+  "$schema": "https://z4k4vysh5be2tps2kbiawavwh40tuyee.lambda-url.ap-northeast-1.on.aws/schema/22a3f6c593235202b0c5b936/service.schema.json",
+  "service": "HikaruEgashira/pmsec",
+  "environment": "staging",
+  "telemetry": {
+    "enabled": true
+  }
+}
