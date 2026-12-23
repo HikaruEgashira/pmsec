@@ -62,7 +62,14 @@ uvx --index https://pypi.org/simple --exclude-newer-package pmsec=2099-01-01 pms
 
 Tracking: [Issue #159](https://github.com/HikaruEgashira/pmsec/issues/159).
 
-`pmsec release` runs after successful main CI or an explicit release dispatch. It updates the
+`pmsec ci` runs on pushes to `main` that change `node/`, `python/`, `bash/`, `powershell/`
+or `conformance/`. It checks the push diff and accepts the latest successful, completed
+`Treewitness` check from App 6070083 for that exact commit. If the latest result is missing,
+pending or unsuccessful, Actions runs the full platform and conformance matrix instead.
+Pull requests and manual CI runs always use the matrix and cannot trigger an automatic release.
+
+`pmsec release` starts via `workflow_run` after that main push passes CI, or by explicit
+release dispatch on main. It updates the
 shared version, then atomically pushes `pmsec-node-v<version>` and `pmsec-py-v<version>` with
 the release commit. A new package tag push starts that package's publisher; each publisher
 checks out the event's commit SHA and rejects a tag, input, or package-version mismatch. An
@@ -77,7 +84,7 @@ GitHub OIDC rather than stored registry tokens. Registry-side trusted-publisher 
 still match the repository and workflow (and PyPI's `pypi` environment); this repository change
 cannot verify those external settings. npm trusted publishing runs on GitHub-hosted
 `ubuntu-24.04` because npm does not support self-hosted runners for OIDC, and the workflow checks
-for npm `>=11.5.1` on Node 24. The PyPI publisher also uses `ubuntu-24.04` because its publishing action requires Docker, which is absent on hikae-2vcpu-ubuntu-2404. GitHub-hosted runner billing/availability has not been verified.
+for npm `>=11.5.1` on Node 24. The PyPI publisher runs its Docker-based action on GitHub-hosted `ubuntu-24.04`.
 
 ## Policy
 

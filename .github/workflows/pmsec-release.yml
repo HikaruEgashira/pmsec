@@ -15,7 +15,10 @@ jobs:
   release:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion == 'success')
     timeout-minutes: 10
     runs-on: hikae-2vcpu-ubuntu-2404
     steps:

@@ -1,6 +1,14 @@
 name: pmsec ci
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'node/**'
+      - 'python/**'
+      - 'bash/**'
+      - 'powershell/**'
+      - 'conformance/**'
   pull_request:
     paths:
       - 'node/**'
@@ -9,13 +17,39 @@ on:
       - 'powershell/**'
       - 'conformance/**'
       - '.github/workflows/pmsec-ci.yml'
+      - '.github/workflows/pmsec-release.yml'
+      - 'scripts/release-quality.sh'
+      - 'scripts/test-release-quality.sh'
 permissions: {}
 jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash scripts/test-release-quality.sh
+      - name: Check the main push and look up its Treewitness result
+        if: github.event_name == 'push'
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: bash scripts/release-quality.sh
   node:
+    needs: quality
+    if: needs.quality.outputs.verified != 'true'
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # manual runs use the self-hosted one.
+    # main and manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -37,10 +71,12 @@ jobs:
       - timeout-minutes: 5
         run: node --test
   python:
+    needs: quality
+    if: needs.quality.outputs.verified != 'true'
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # manual runs use the self-hosted one.
+    # main and manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -63,10 +99,12 @@ jobs:
           PY_VERSION: ${{ matrix.python }}
         run: uv run --python "$PY_VERSION" --with pytest pytest -q
   bash:
+    needs: quality
+    if: needs.quality.outputs.verified != 'true'
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # manual runs use the self-hosted one.
+    # main and manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -87,10 +125,12 @@ jobs:
         timeout-minutes: 5
         run: bash test/test.sh
   powershell:
+    needs: quality
+    if: needs.quality.outputs.verified != 'true'
     timeout-minutes: 15
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # manual runs use the self-hosted one.
+    # main and manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
@@ -145,10 +185,12 @@ jobs:
         working-directory: .
         run: python3 conformance/run.py --impl powershell
   conformance:
+    needs: quality
+    if: needs.quality.outputs.verified != 'true'
     timeout-minutes: 10
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # manual runs use the self-hosted one.
+    # main and manual runs use the self-hosted one.
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       fail-fast: false
