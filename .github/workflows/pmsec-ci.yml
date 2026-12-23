@@ -20,6 +20,8 @@ on:
       - '.github/workflows/pmsec-release.yml'
       - 'scripts/release-quality.sh'
       - 'scripts/test-release-quality.sh'
+      - 'scripts/commit-release.sh'
+      - 'scripts/test-commit-release.sh'
 permissions: {}
 jobs:
   quality:
@@ -36,6 +38,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: bash scripts/test-release-quality.sh
+      - run: bash scripts/test-commit-release.sh
       - name: Check the main push and look up its Treewitness result
         if: github.event_name == 'push'
         id: verify
