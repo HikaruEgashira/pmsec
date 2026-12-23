@@ -152,7 +152,7 @@ test('the release fallback dispatches exact package tags from the verified CI sn
   const source = workflow('pmsec-release.yml');
   assert.match(source, /ref: \$\{\{ github\.event_name == 'workflow_run' && github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}/);
   assert.match(source, /run: bash scripts\/validate-release-source\.sh/);
-  assert.match(source, /git push --atomic origin HEAD:main "\$node_tag" "\$py_tag"/);
+  assert.match(source, /run: bash scripts\/commit-release\.sh/);
   assert.match(source, /gh workflow run pmsec-release-npm\.yml --ref "pmsec-node-v\$VERSION"/);
   assert.match(source, /gh workflow run pmsec-release-pypi\.yml --ref "pmsec-py-v\$VERSION"/);
   assert.doesNotMatch(source, /gh workflow run .*--ref main/);
@@ -181,19 +181,15 @@ test('release source guard rejects a newer main checkout for an older successful
 test('next release version advances beyond both package tag series', (t) => {
   const f = fixture();
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
-  const source = workflow('pmsec-release.yml');
-  const block = source.split('      - name: Determine next CalVer version')[1]
-    .split('        run: |\n')[1].split('      - name:')[0]
-    .replace(/^          /gm, '');
+  const script = fileURLToPath(new URL('../../scripts/release-version.sh', import.meta.url));
+  // The script compares the checkout with the main branch of origin.
+  execFileSync('git', ['remote', 'add', 'origin', f.directory], { cwd: f.directory, env: f.gitEnv });
   const prefix = execFileSync('date', ['-u', '+%Y.%-m'], { encoding: 'utf8' }).trim();
   function check(tags, expected) {
     for (const tag of tags) execFileSync('git', ['tag', tag], { cwd: f.directory, env: f.gitEnv });
-    writeFileSync(f.output, '');
-    const result = spawnSync('/bin/bash', ['-euo', 'pipefail', '-c', block], {
-      cwd: f.directory, env: { ...f.gitEnv, GITHUB_OUTPUT: f.output }, encoding: 'utf8',
-    });
+    const result = spawnSync('/bin/bash', [script], { cwd: f.directory, env: f.gitEnv, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(readFileSync(f.output, 'utf8').trim(), `version=${prefix}.${expected}`);
+    assert.equal(result.stdout.trim(), `${prefix}.${expected}`);
   }
   check([], 0);
   check([`pmsec-node-v${prefix}.3`, `pmsec-py-v${prefix}.4`], 5);
