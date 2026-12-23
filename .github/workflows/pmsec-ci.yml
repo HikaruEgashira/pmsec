@@ -22,6 +22,7 @@ on:
       - 'scripts/test-release-quality.sh'
       - 'scripts/commit-release.sh'
       - 'scripts/release-version.sh'
+      - 'scripts/select-release.sh'
       - 'scripts/test-commit-release.sh'
 permissions: {}
 jobs:

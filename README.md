@@ -79,7 +79,10 @@ main do not affect it.
 
 If a release run stops after the version commit, re-run it. It verifies that the commit is
 signed by GitHub and changes only the version, then resumes at the tags and the publisher
-dispatch.
+dispatch. The first attempt records its version and source commit as
+`refs/release-runs/<run id>/<version>`, and every re-run of that run uses them, also when both
+tags already exist. A new manual dispatch is a new release: it takes the next version unless
+it starts from a version commit that has no tags yet. Keep these refs: without its ref, a re-run chooses again.
 
 GitHub does not start push-triggered workflows for tags pushed with `GITHUB_TOKEN`, so the
 release workflow also dispatches both publishers with their exact package tag as `--ref`.
