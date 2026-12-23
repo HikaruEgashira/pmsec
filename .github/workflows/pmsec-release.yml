@@ -69,7 +69,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: bash scripts/commit-release.sh
+        run: |
+          source scripts/commit-release.sh
+          git push --atomic origin HEAD:main "$node_tag" "$py_tag"
       - name: Dispatch publish workflows
         timeout-minutes: 5
         env:
