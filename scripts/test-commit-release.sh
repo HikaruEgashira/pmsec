@@ -1,47 +1,164 @@
 #!/usr/bin/env bash
 set -euo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-export VERSION=2026.12.0 GITHUB_REPOSITORY=owner/repo
-base=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-signed=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-git() {
-  case "$*" in
-    'rev-parse HEAD') echo "$base" ;;
-    'ls-remote '*) printf '%s\trefs/heads/main\n' "${remote:-$base}" ;;
-    'fetch origin refs/heads/main') ;;
-    'rev-parse FETCH_HEAD') echo "${tip:-$signed}" ;;
-    "update-ref --no-deref HEAD $signed $base") echo "$signed" >"$work/head" ;;
-    "tag pmsec-node-v$VERSION $signed"|"tag pmsec-py-v$VERSION $signed") echo "$*" >>"$work/tags" ;;
-    push*) echo "$*" >"$work/push" ;;
-    *) exit 1 ;;
-  esac
-}
-gh() {
-  [[ "$*" == "api graphql --input -" ]]
-  jq -e --arg head "$base" '.variables.input | .expectedHeadOid == $head and
-    .branch.branchName == "main" and (.fileChanges.additions|length==5 and all(.[]; .contents|length>0))' >/dev/null || exit 1
-  jq -n --arg oid "$signed" --argjson valid "${valid:-true}" \
-    '{data:{createCommitOnBranch:{commit:{oid:$oid,signature:{isValid:true,wasSignedByGitHub:$valid}}}}}'
-}
-for scenario in unsigned stale moved valid; do
-  (
-    case "$scenario" in
-      unsigned) valid=false ;;
-      stale) remote=$signed ;;
-      moved) tip=$base ;;
-    esac
-    source scripts/commit-release.sh
-    git push --atomic origin HEAD:main "$node_tag" "$py_tag"
-  ) &
-  pid=$!
-  if wait "$pid"; then
-    [[ $scenario == valid ]]
-    [[ $(cat "$work/head") == "$signed" ]]
-    grep -Fxq "tag pmsec-node-v$VERSION $signed" "$work/tags"
-    grep -Fxq "tag pmsec-py-v$VERSION $signed" "$work/tags"
-    [[ $(cat "$work/push") == "push --atomic origin HEAD:main refs/tags/pmsec-node-v$VERSION refs/tags/pmsec-py-v$VERSION" ]]
-  else
-    [[ $scenario != valid && ! -e "$work/push" ]]
-  fi
+step=setup
+trap 'status=$?; [[ $status == 0 ]] || { echo "failed at: $step" >&2; cat "$work/log" >&2; }; rm -rf "${work:?}"' EXIT
+touch "$work/log"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+export GITHUB_REPOSITORY=owner/repo CASE
+files=(node/package.json python/pyproject.toml python/uv.lock bash/pmsec powershell/pmsec.ps1)
+
+# A stand-in for GitHub: the mutation commits to the bare origin when its head matches.
+mkdir "$work/bin"
+cat > "$work/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1 $2" == 'api graphql' ]]
+signed=$([[ -e "$CASE/unsigned" ]] && echo false || echo true)
+if [[ "${3-}" != --input ]]; then
+  for arg in "$@"; do [[ $arg != oid=* ]] || oid=${arg#oid=}; done
+  jq -n --arg oid "$oid" --argjson signed "$signed" \
+    '{data:{repository:{object:{oid:$oid,signature:{isValid:true,wasSignedByGitHub:$signed}}}}}'
+  exit
+fi
+input=$(cat)
+head=$(jq -r .variables.input.expectedHeadOid <<< "$input")
+[[ "$(git -C "$CASE/origin" rev-parse main)" == "$head" ]] || { echo '{"errors":[{}]}'; exit 1; }
+echo commit >> "$CASE/mutations"
+clone=$(mktemp -d "$CASE/clone.XXXXXX")
+git clone -q "$CASE/origin" "$clone"
+jq -c '.variables.input.fileChanges.additions[]' <<< "$input" | while read -r file; do
+  jq -r .contents <<< "$file" | base64 --decode > "$clone/$(jq -r .path <<< "$file")"
 done
+git -C "$clone" commit -qa --allow-empty -m "$(jq -r .variables.input.message.headline <<< "$input")"
+oid=$(git -C "$clone" rev-parse HEAD)
+[[ ! -e "$CASE/advance" ]] || git -C "$clone" commit -q --allow-empty -m later
+git -C "$clone" push -q origin HEAD:main
+[[ ! -e "$CASE/lose-response" ]] || exit 1
+jq -n --arg oid "$oid" --argjson signed "$signed" \
+  '{data:{createCommitOnBranch:{commit:{oid:$oid,signature:{isValid:true,wasSignedByGitHub:$signed}}}}}'
+GH
+chmod +x "$work/bin/gh"
+export PATH="$work/bin:$PATH"
+
+start() {
+  step=$1
+  CASE=$(mktemp -d "$work/case.XXXXXX")
+  touch "$CASE/mutations"
+  git init -q --bare -b main "$CASE/origin"
+  git init -q -b main "$CASE/seed"
+  (
+    cd "$CASE/seed"
+    mkdir node python bash powershell
+    for file in "${files[@]}"; do echo 'version 0' > "$file"; done
+    git add .
+    git commit -qm 'feat: product change'
+    git push -q "$CASE/origin" main
+  )
+  base=$(git -C "$CASE/seed" rev-parse HEAD)
+}
+# Run the release steps from a fresh checkout of a commit, as the workflow does.
+release() {
+  local run
+  run=$(mktemp -d "$CASE/run.XXXXXX")
+  git clone -q "$CASE/origin" "$run"
+  (
+    cd "$run"
+    git checkout -q --detach "$1"
+    VERSION=$(bash "$scripts/release-version.sh")
+    export VERSION
+    for file in "${files[@]}"; do echo "version $VERSION" > "$file"; done
+    [[ -z "${2-}" ]] || echo "$2" >> node/package.json
+    echo "$VERSION" > "$CASE/version"
+    exec bash "$scripts/commit-release.sh"
+  ) > "$work/log" 2>&1
+}
+fails() { if "$@"; then echo "expected a failure: $*" >&2; exit 1; fi; }
+origin() { git -C "$CASE/origin" "$@"; }
+later() { # an empty commit pushed to main by someone else
+  local clone
+  clone=$(mktemp -d "$CASE/later.XXXXXX")
+  git clone -q "$CASE/origin" "$clone"
+  git -C "$clone" commit -q --allow-empty -m "$1"
+  git -C "$clone" push -q origin HEAD:main
+}
+tagged_at() {
+  local version
+  version=$(cat "$CASE/version")
+  [[ "$(origin rev-parse "pmsec-node-v$version" "pmsec-py-v$version")" == "$1"$'\n'"$1" ]]
+  [[ "$(origin show "$1:node/package.json")" == "version $version" ]]
+}
+untagged() { [[ -z "$(origin tag)" ]]; }
+mutations() { [[ "$(grep -c . "$CASE/mutations" || true)" == "$1" ]]; }
+# The version commit is on main, but the run stopped before the tags.
+strand() {
+  start "$1"
+  touch "$CASE/lose-response"
+  fails release "$base"
+  rm "$CASE/lose-response"
+  commit=$(origin rev-parse main)
+  [[ "$commit" != "$base" ]]
+  untagged
+}
+
+start 'a normal release tags the signed commit'
+release "$base"; mutations 1; tagged_at "$(origin rev-parse main)"
+[[ "$(origin rev-parse main~)" == "$base" ]]
+step='the next release takes the next revision'
+first=$(cat "$CASE/version")
+release "$(origin rev-parse main)"; mutations 2; tagged_at "$(origin rev-parse main)"
+[[ "$(cat "$CASE/version")" != "$first" ]]
+
+start 'main advancing after the commit does not strand it'
+touch "$CASE/advance"
+release "$base"; tagged_at "$(origin rev-parse main~)"
+
+strand 'a re-run resumes at the tags'
+release "$base"; mutations 1; tagged_at "$commit"
+[[ "$(origin rev-parse main)" == "$commit" ]]
+step='a re-run after the tags succeeds, so the publishers can be dispatched'
+release "$base"; mutations 1; tagged_at "$commit"
+
+strand 'a rejected tag push leaves no tag and is resumed'
+printf '#!/bin/sh\nexit 1\n' > "$CASE/origin/hooks/pre-receive"
+chmod +x "$CASE/origin/hooks/pre-receive"
+fails release "$base"; untagged
+rm "$CASE/origin/hooks/pre-receive"
+release "$base"; mutations 1; tagged_at "$commit"
+
+strand 'a re-run resumes after main advanced'
+later 'feat: next'
+release "$base"; mutations 1; tagged_at "$commit"
+
+strand 'a manual dispatch on the stranded commit tags it'
+release "$commit"; mutations 1; tagged_at "$commit"
+
+strand 'a later product push still releases'
+later 'feat: next'
+tip=$(origin rev-parse main)
+release "$tip"; tagged_at "$tip"
+
+start 'an unsigned commit is never tagged'
+touch "$CASE/unsigned"
+fails release "$base"; untagged
+fails release "$base"; untagged
+
+strand 'a stranded commit with other contents is not tagged'
+fails release "$base" tampered; untagged; mutations 1
+
+start 'an unrelated commit after the snapshot stops the release'
+later 'feat: next'
+fails release "$base"; untagged; mutations 0
+
+start 'a commit that only copies the release title is not tagged'
+later "chore: release v$(date -u +%Y.%-m).0"
+fails release "$base"; untagged; mutations 0
+
+strand 'tags on another commit are not moved'
+version=$(cat "$CASE/version")
+origin tag "pmsec-node-v$version" "$base"
+fails release "$base"
+[[ "$(origin rev-parse "pmsec-node-v$version")" == "$base" && "$(origin tag)" == "pmsec-node-v$version" ]]
+echo 'release commit tests passed'

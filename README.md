@@ -70,11 +70,16 @@ Pull requests and manual CI runs always use the matrix and cannot trigger an aut
 
 `pmsec release` starts via `workflow_run` after that main push passes CI, or by explicit
 release dispatch on main. It updates the
-shared version, then atomically pushes `pmsec-node-v<version>` and `pmsec-py-v<version>` with
-the release commit. A new package tag push starts that package's publisher; each publisher
+shared version in a GitHub-signed commit on `main`, then atomically pushes the
+`pmsec-node-v<version>` and `pmsec-py-v<version>` tags at that commit. A new package tag push starts that package's publisher; each publisher
 checks out the event's commit SHA and rejects a tag, input, or package-version mismatch. An
 automatic release uses the exact successful CI head SHA; manual release dispatch is limited to
-the main branch. If main advances before the release push, the non-fast-forward push fails.
+the main branch. If main advances before the version commit, the release stops. Later pushes to
+main do not affect it.
+
+If a release run stops after the version commit, re-run it. It verifies that the commit is
+signed by GitHub and changes only the version, then resumes at the tags and the publisher
+dispatch.
 
 GitHub does not start push-triggered workflows for tags pushed with `GITHUB_TOKEN`, so the
 release workflow also dispatches both publishers with their exact package tag as `--ref`.

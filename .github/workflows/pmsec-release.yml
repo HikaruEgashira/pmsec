@@ -41,19 +41,13 @@ jobs:
         run: bash scripts/validate-release-source.sh
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         timeout-minutes: 5
-      - name: Determine next CalVer version
+      - name: Determine the CalVer version
         id: version
         timeout-minutes: 1
         run: |
-          prefix=$(date -u +%Y.%-m)
-          latest=$(git tag --list "pmsec-node-v${prefix}.*" "pmsec-py-v${prefix}.*" | awk -F. '$NF ~ /^[0-9]+$/ { print $NF }' | sort -nr | sed -n '1p')
-          if [ -z "$latest" ]; then
-            next="${prefix}.0"
-          else
-            next="${prefix}.$((10#$latest + 1))"
-          fi
-          echo "version=$next" >> "$GITHUB_OUTPUT"
-          echo "Next version: $next (prefix: $prefix, latest revision in month: ${latest:-none})"
+          version=$(bash scripts/release-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release version: $version"
       - name: Bump all version declarations
         timeout-minutes: 5
         env:
@@ -69,9 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          source scripts/commit-release.sh
-          git push --atomic origin HEAD:main "$node_tag" "$py_tag"
+        run: bash scripts/commit-release.sh
       - name: Dispatch publish workflows
         timeout-minutes: 5
         env:
