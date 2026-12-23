@@ -73,9 +73,10 @@ release dispatch on main. It updates the
 shared version in a GitHub-signed commit on `main`, then atomically pushes the
 `pmsec-node-v<version>` and `pmsec-py-v<version>` tags at that commit. A new package tag push starts that package's publisher; each publisher
 checks out the event's commit SHA and rejects a tag, input, or package-version mismatch. An
-automatic release uses the exact successful CI head SHA; manual release dispatch is limited to
-the main branch. If main advances before the version commit, the release stops. Later pushes to
-main do not affect it.
+automatic release starts from the successful CI head SHA. Manual dispatch is limited to main.
+If only documentation or other non-product files changed in the meantime, the signed version
+commit uses the latest main as its parent. An intervening product push takes over with its own
+CI run. Once the version commit exists, later pushes do not change the tag target.
 
 If a release run stops after the version commit, re-run it. It verifies that the commit is
 signed by GitHub and changes only the version, then resumes at the tags and the publisher
@@ -89,6 +90,10 @@ first. A published file is done if it is byte-identical to the build and its Git
 provenance names this repository, publisher workflow, tag and commit. The publisher then uploads
 only the missing files. It stops if a published file differs, lacks that provenance or is not part
 of the build, or if the registry cannot answer.
+
+The PyPI publisher and CI use the same uv and Hatchling versions from
+`.github/pypi/requirements.txt` and the commit time as the build timestamp.
+CI builds twice with separate caches and compares the wheel and source archive byte for byte.
 
 GitHub does not start push-triggered workflows for tags pushed with `GITHUB_TOKEN`, so the
 release workflow also dispatches both publishers with their exact package tag as `--ref`.

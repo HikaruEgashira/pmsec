@@ -1,0 +1,8 @@
+# setup-uv reads the frontend pin. uv build constrains the isolated backend
+# and its dependencies with the same file on Python 3.12.
+uv==0.11.3
+hatchling==1.27.0
+packaging==25.0
+pathspec==0.12.1
+pluggy==1.6.0
+trove-classifiers==2025.5.9.12

@@ -41,6 +41,8 @@ jobs:
         run: bash scripts/validate-release-source.sh
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         timeout-minutes: 5
+        with:
+          version-file: .github/pypi/requirements.txt
       - name: Determine the CalVer version
         id: version
         timeout-minutes: 1
@@ -59,12 +61,14 @@ jobs:
           perl -pi -e "s/(PmsecVersion = ')[^']+/\${1}$VERSION/" powershell/pmsec.ps1
           (cd python && uv lock --quiet)
       - name: Sign the version commit on GitHub and push both tags
+        id: commit
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/commit-release.sh
       - name: Dispatch publish workflows
+        if: steps.commit.outputs.superseded != 'true'
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}

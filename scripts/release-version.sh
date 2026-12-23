@@ -2,13 +2,14 @@
 set -euo pipefail
 
 # Print the version to release from the checked-out CI snapshot. A run that stopped
-# after committing the version leaves that commit on main as the snapshot's first child
+# after committing the version leaves that commit on main as the first product change
 # (re-run of the same run) or as the snapshot itself (manual dispatch). Reuse its version,
 # so the re-run completes that release even after the UTC month changes.
 git fetch --quiet origin refs/heads/main
 main=$(git rev-parse FETCH_HEAD)
 base=$(git rev-parse HEAD)
-child=$(git rev-list --first-parent --reverse "$base..$main" | sed -n 1p)
+source "$(dirname "$0")/release-quality.sh"
+child=$(first_product_commit "$base" "$main")
 subject=$(git log -1 --format=%s "${child:-$base}")
 if [[ "$subject" =~ ^chore:\ release\ v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
   version=${BASH_REMATCH[1]}

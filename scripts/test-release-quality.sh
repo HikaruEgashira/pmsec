@@ -8,6 +8,7 @@ workflow=.github/workflows/pmsec-ci.yml
 paths=$(sed -n '/^  push:$/,/^  pull_request:$/p' "$workflow" | sed -n "s/^      - '\(.*\)'$/\1/p")
 [[ $paths == $'node/**\npython/**\nbash/**\npowershell/**\nconformance/**' ]]
 grep -Fq "github.event.workflow_run.event == 'push'" .github/workflows/pmsec-release.yml
+grep -Fq "if: steps.commit.outputs.superseded != 'true'" .github/workflows/pmsec-release.yml
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
