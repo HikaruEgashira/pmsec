@@ -64,20 +64,12 @@ jobs:
           perl -pi -e 's/^(PMSEC_VERSION=")[^"]+/${1}'"$VERSION"'/' bash/pmsec
           perl -pi -e "s/(PmsecVersion = ')[^']+/\${1}$VERSION/" powershell/pmsec.ps1
           (cd python && uv lock --quiet)
-      - name: Commit, tag, push
+      - name: Sign the version commit on GitHub and push both tags
         timeout-minutes: 5
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore: release v$VERSION"
-          node_tag="pmsec-node-v$VERSION"
-          py_tag="pmsec-py-v$VERSION"
-          git tag "$node_tag"
-          git tag "$py_tag"
-          git push --atomic origin HEAD:main "$node_tag" "$py_tag"
+        run: bash scripts/commit-release.sh
       - name: Dispatch publish workflows
         timeout-minutes: 5
         env:
