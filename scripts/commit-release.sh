@@ -26,4 +26,8 @@ oid=$(
 )
 git fetch origin refs/heads/main
 [[ "$(git rev-parse FETCH_HEAD)" == "$oid" ]] || { echo 'main moved after signing' >&2; exit 1; }
-git push --atomic origin "$oid:$node_tag" "$oid:$py_tag"
+# The checkout is disposable. Point its detached HEAD and both lightweight
+# tags to the verified commit, never to the original pre-bump CI checkout.
+git update-ref --no-deref HEAD "$oid" "$base"
+git tag "${node_tag#refs/tags/}" "$oid"
+git tag "${py_tag#refs/tags/}" "$oid"

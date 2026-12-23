@@ -11,6 +11,8 @@ git() {
     'ls-remote '*) printf '%s\trefs/heads/main\n' "${remote:-$base}" ;;
     'fetch origin refs/heads/main') ;;
     'rev-parse FETCH_HEAD') echo "${tip:-$signed}" ;;
+    "update-ref --no-deref HEAD $signed $base") echo "$signed" >"$work/head" ;;
+    "tag pmsec-node-v$VERSION $signed"|"tag pmsec-py-v$VERSION $signed") echo "$*" >>"$work/tags" ;;
     push*) echo "$*" >"$work/push" ;;
     *) exit 1 ;;
   esac
@@ -30,11 +32,15 @@ for scenario in unsigned stale moved valid; do
       moved) tip=$base ;;
     esac
     source scripts/commit-release.sh
+    git push --atomic origin HEAD:main "$node_tag" "$py_tag"
   ) &
   pid=$!
   if wait "$pid"; then
     [[ $scenario == valid ]]
-    [[ $(cat "$work/push") == "push --atomic origin $signed:refs/tags/pmsec-node-v$VERSION $signed:refs/tags/pmsec-py-v$VERSION" ]]
+    [[ $(cat "$work/head") == "$signed" ]]
+    grep -Fxq "tag pmsec-node-v$VERSION $signed" "$work/tags"
+    grep -Fxq "tag pmsec-py-v$VERSION $signed" "$work/tags"
+    [[ $(cat "$work/push") == "push --atomic origin HEAD:main refs/tags/pmsec-node-v$VERSION refs/tags/pmsec-py-v$VERSION" ]]
   else
     [[ $scenario != valid && ! -e "$work/push" ]]
   fi
