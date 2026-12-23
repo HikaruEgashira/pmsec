@@ -26,6 +26,16 @@ fi
 [[ ! -e "$CASE/refuse" ]] || exit 1
 input=$(cat)
 head=$(jq -r .variables.input.expectedHeadOid <<< "$input")
+if [[ -e "$CASE/race" ]]; then
+  path=$(cat "$CASE/race")
+  rm "$CASE/race"
+  echo race >> "$CASE/seed/$path"
+  git -C "$CASE/seed" add -- "$path"
+  git -C "$CASE/seed" commit -qm race
+  git -C "$CASE/seed" push -q "$CASE/origin" main
+  echo '{"errors":[{"type":"STALE_DATA"}]}'
+  exit 1
+fi
 [[ "$(git -C "$CASE/origin" rev-parse main)" == "$head" ]] || { echo '{"errors":[{}]}'; exit 1; }
 echo commit >> "$CASE/mutations"
 clone=$(mktemp -d "$CASE/clone.XXXXXX")
@@ -65,6 +75,8 @@ start() {
 release() {
   local run
   export GITHUB_RUN_ID=${RUN:-1}
+  export GITHUB_OUTPUT="$CASE/output"
+  : >"$GITHUB_OUTPUT"
   run=$(mktemp -d "$CASE/run.XXXXXX")
   git clone -q "$CASE/origin" "$run"
   (
@@ -75,15 +87,25 @@ release() {
     for file in "${files[@]}"; do echo "version $VERSION" > "$file"; done
     [[ -z "${2-}" ]] || echo "$2" >> node/package.json
     echo "$VERSION" > "$CASE/version"
-    exec bash "$scripts/commit-release.sh"
+    bash "$scripts/commit-release.sh" || exit 1
+    if ! grep -qx 'superseded=true' "$GITHUB_OUTPUT"; then
+      git ls-remote --exit-code origin "refs/tags/pmsec-node-v$VERSION" >/dev/null || exit 1
+      git ls-remote --exit-code origin "refs/tags/pmsec-py-v$VERSION" >/dev/null || exit 1
+      echo "$VERSION" >> "$CASE/dispatch"
+    fi
   ) > "$work/log" 2>&1
 }
 fails() { if "$@"; then echo "expected a failure: $*" >&2; exit 1; fi; }
 origin() { git -C "$CASE/origin" "$@"; }
-later() { # an empty commit pushed to main by someone else
+later() { # an intervening push, optionally changing one path
   local clone
   clone=$(mktemp -d "$CASE/later.XXXXXX")
   git clone -q "$CASE/origin" "$clone"
+  if [[ -n "${2-}" ]]; then
+    mkdir -p "$clone/$(dirname "$2")"
+    echo "$1" >> "$clone/$2"
+    git -C "$clone" add -- "$2"
+  fi
   git -C "$clone" commit -q --allow-empty -m "$1"
   git -C "$clone" push -q origin HEAD:main
 }
@@ -172,9 +194,48 @@ fails release "$base"; untagged
 strand 'a stranded commit with other contents is not tagged'
 fails release "$base" tampered; untagged; mutations 1
 
-start 'an unrelated commit after the snapshot stops the release'
-later 'feat: next'
-fails release "$base"; untagged; mutations 0
+start 'documentation racing the version mutation is retained'
+echo README.md > "$CASE/race"
+release "$base"; mutations 1; tagged_at "$(origin rev-parse main)"
+[[ "$(origin show main:README.md)" == race ]]
+
+start 'a product change racing the version mutation takes over'
+echo node/change > "$CASE/race"
+release "$base"; untagged; mutations 0; [[ ! -e "$CASE/dispatch" ]]
+
+start 'documentation before the version commit survives release and recovery'
+later 'docs: readme' README.md
+later 'docs: guide' docs/guide.md
+docs=$(origin rev-parse main)
+touch "$CASE/lose-response"
+fails release "$base"; untagged; mutations 1
+rm "$CASE/lose-response"
+commit=$(origin rev-parse main)
+[[ "$(origin rev-parse main~)" == "$docs" ]]
+[[ "$(origin show main:README.md)" == 'docs: readme' ]]
+later 'docs: more' README.md
+release "$base"; mutations 1; tagged_at "$commit"
+cmp "$CASE/version" "$CASE/dispatch"
+release "$base"; mutations 1; tagged_at "$commit"
+
+for dir in node python bash powershell conformance; do
+  start "a new $dir push takes over without publishing stale tags"
+  later 'docs: readme' README.md
+  later 'feat: next' "$dir/change"
+  tip=$(origin rev-parse main)
+  release "$base"; untagged; mutations 0
+  [[ ! -e "$CASE/dispatch" ]]
+  grep -qx 'superseded=true' "$CASE/output"
+  RUN=2 release "$tip"; mutations 1; tagged_at "$(origin rev-parse main)"
+  cmp "$CASE/version" "$CASE/dispatch"
+done
+
+start 'a reverted product push still has its own release'
+later 'feat: next' node/change
+git -C "$CASE/seed" pull -q --ff-only "$CASE/origin" main
+git -C "$CASE/seed" revert --no-edit HEAD >/dev/null
+git -C "$CASE/seed" push -q "$CASE/origin" main
+release "$base"; untagged; mutations 0; [[ ! -e "$CASE/dispatch" ]]
 
 start 'a commit that only copies the release title is not tagged'
 later "chore: release v$(date -u +%Y.%-m).0"
