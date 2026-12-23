@@ -23,6 +23,7 @@ if [[ "${3-}" != --input ]]; then
     '{data:{repository:{object:{oid:$oid,signature:{isValid:true,wasSignedByGitHub:$signed}}}}}'
   exit
 fi
+[[ ! -e "$CASE/refuse" ]] || exit 1
 input=$(cat)
 head=$(jq -r .variables.input.expectedHeadOid <<< "$input")
 [[ "$(git -C "$CASE/origin" rev-parse main)" == "$head" ]] || { echo '{"errors":[{}]}'; exit 1; }
@@ -60,14 +61,16 @@ start() {
   base=$(git -C "$CASE/seed" rev-parse HEAD)
 }
 # Run the release steps from a fresh checkout of a commit, as the workflow does.
+# Calls with the same RUN are re-runs of one workflow run; another RUN is a new one.
 release() {
   local run
+  export GITHUB_RUN_ID=${RUN:-1}
   run=$(mktemp -d "$CASE/run.XXXXXX")
   git clone -q "$CASE/origin" "$run"
   (
     cd "$run"
     git checkout -q --detach "$1"
-    VERSION=$(bash "$scripts/release-version.sh")
+    VERSION=$(bash "$scripts/select-release.sh")
     export VERSION
     for file in "${files[@]}"; do echo "version $VERSION" > "$file"; done
     [[ -z "${2-}" ]] || echo "$2" >> node/package.json
@@ -108,7 +111,7 @@ release "$base"; mutations 1; tagged_at "$(origin rev-parse main)"
 [[ "$(origin rev-parse main~)" == "$base" ]]
 step='the next release takes the next revision'
 first=$(cat "$CASE/version")
-release "$(origin rev-parse main)"; mutations 2; tagged_at "$(origin rev-parse main)"
+RUN=2 release "$(origin rev-parse main)"; mutations 2; tagged_at "$(origin rev-parse main)"
 [[ "$(cat "$CASE/version")" != "$first" ]]
 
 start 'main advancing after the commit does not strand it'
@@ -133,12 +136,33 @@ later 'feat: next'
 release "$base"; mutations 1; tagged_at "$commit"
 
 strand 'a manual dispatch on the stranded commit tags it'
-release "$commit"; mutations 1; tagged_at "$commit"
+RUN=2 release "$commit"; mutations 1; tagged_at "$commit"
+first=$(cat "$CASE/version")
+step='its re-run after the tags keeps the version, so the publishers can be dispatched'
+RUN=2 release "$commit"; mutations 1; tagged_at "$commit"; [[ "$(cat "$CASE/version")" == "$first" ]]
+step='its re-run keeps the version after main advanced'
+later 'feat: next'
+RUN=2 release "$commit"; mutations 1; tagged_at "$commit"; [[ "$(cat "$CASE/version")" == "$first" ]]
+
+start 'a new manual release that stopped before its commit keeps its own version'
+release "$base"; commit=$(origin rev-parse main); first=$(cat "$CASE/version")
+touch "$CASE/refuse"
+if RUN=2 release "$commit"; then exit 1; fi
+rm "$CASE/refuse"
+second=$(cat "$CASE/version"); [[ "$second" != "$first" ]]
+RUN=2 release "$commit"; mutations 2; tagged_at "$(origin rev-parse main)"; [[ "$(cat "$CASE/version")" == "$second" ]]
+step='a further manual release takes the next version'
+RUN=3 release "$(origin rev-parse main)"; mutations 3; [[ "$(cat "$CASE/version")" != "$second" ]]
+
+start 'a re-run with another commit than the recorded one stops'
+release "$base"
+if release "$(origin rev-parse main)"; then exit 1; fi
+mutations 1
 
 strand 'a later product push still releases'
 later 'feat: next'
 tip=$(origin rev-parse main)
-release "$tip"; tagged_at "$tip"
+RUN=2 release "$tip"; tagged_at "$tip"
 
 start 'an unsigned commit is never tagged'
 touch "$CASE/unsigned"

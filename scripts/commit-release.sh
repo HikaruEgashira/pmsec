@@ -19,7 +19,11 @@ signed_by_github() {
 git fetch --quiet origin refs/heads/main
 main=$(git rev-parse FETCH_HEAD)
 oid=
-if [[ "$main" != "$base" ]]; then
+if [[ "$(git log -1 --format=%s "$base")" == "chore: release v$VERSION" ]] &&
+  git diff --quiet HEAD -- && signed_by_github "$base"; then
+  # The snapshot is the release commit itself, wherever main is now.
+  oid=$base
+elif [[ "$main" != "$base" ]]; then
   # The mutation below allows only the CI snapshot as parent, so an earlier run's commit
   # is main's first commit after it. Its tree must equal the snapshot with the version bumped.
   oid=$(git rev-list --first-parent --reverse "$base..$main" | sed -n 1p)

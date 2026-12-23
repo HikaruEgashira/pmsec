@@ -45,7 +45,7 @@ jobs:
         id: version
         timeout-minutes: 1
         run: |
-          version=$(bash scripts/release-version.sh)
+          version=$(bash scripts/select-release.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Release version: $version"
       - name: Bump all version declarations
