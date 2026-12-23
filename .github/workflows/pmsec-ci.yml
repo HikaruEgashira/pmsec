@@ -18,12 +18,16 @@ on:
       - 'conformance/**'
       - '.github/workflows/pmsec-ci.yml'
       - '.github/workflows/pmsec-release.yml'
+      - '.github/workflows/pmsec-release-npm.yml'
+      - '.github/workflows/pmsec-release-pypi.yml'
       - 'scripts/release-quality.sh'
       - 'scripts/test-release-quality.sh'
       - 'scripts/commit-release.sh'
       - 'scripts/release-version.sh'
       - 'scripts/select-release.sh'
       - 'scripts/test-commit-release.sh'
+      - 'scripts/verify-published.sh'
+      - 'scripts/test-verify-published.sh'
 permissions: {}
 jobs:
   quality:
@@ -41,6 +45,7 @@ jobs:
           fetch-depth: 0
       - run: bash scripts/test-release-quality.sh
       - run: bash scripts/test-commit-release.sh
+      - run: bash scripts/test-verify-published.sh
       - name: Check the main push and look up its Treewitness result
         if: github.event_name == 'push'
         id: verify

@@ -14,6 +14,10 @@ permissions:
   contents: read
   id-token: write
   attestations: write
+# A repeated dispatch waits, then finds the version published.
+concurrency:
+  group: pmsec-release-pypi-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   publish:
     timeout-minutes: 15
@@ -56,12 +60,21 @@ jobs:
       - name: Build
         timeout-minutes: 5
         run: uv build
+      - name: Check what the registry already has
+        id: registry
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: bash ../scripts/verify-published.sh pypi "$VERSION" dist
       - name: Attest build provenance
+        if: steps.registry.outputs.publish == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         timeout-minutes: 5
         with:
           subject-path: 'python/dist/*'
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        if: steps.registry.outputs.publish == 'true'
         timeout-minutes: 5
         with:
           packages-dir: python/dist

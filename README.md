@@ -84,6 +84,12 @@ dispatch. The first attempt records its version and source commit as
 tags already exist. A new manual dispatch is a new release: it takes the next version unless
 it starts from a version commit that has no tags yet. Keep these refs: without its ref, a re-run chooses again.
 
+A re-run dispatches both publishers again. Each one compares its registry with its own build
+first. A published file is done if it is byte-identical to the build and its GitHub build
+provenance names this repository, publisher workflow, tag and commit. The publisher then uploads
+only the missing files. It stops if a published file differs, lacks that provenance or is not part
+of the build, or if the registry cannot answer.
+
 GitHub does not start push-triggered workflows for tags pushed with `GITHUB_TOKEN`, so the
 release workflow also dispatches both publishers with their exact package tag as `--ref`.
 Direct publisher dispatch is restricted to `github-actions[bot]`; a newly pushed canonical tag
