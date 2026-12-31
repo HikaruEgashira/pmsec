@@ -60,30 +60,57 @@ if [[ -n "$tags" ]]; then
 fi
 
 if [[ -z "$oid" ]]; then
+  [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+  branch="release/pmsec-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$main"
+  git push --quiet --force-with-lease="refs/heads/$branch:" origin "$main:refs/heads/$branch"
   query='mutation($input:CreateCommitOnBranchInput!) {
     createCommitOnBranch(input:$input) { commit { oid signature { isValid wasSignedByGitHub } } }
   }'
   payload=$(
     for file in "${files[@]}"; do
       jq -nc --arg path "$file" --rawfile body "$file" '{path:$path,contents:($body|@base64)}'
-    done | jq -esc --arg repo "$GITHUB_REPOSITORY" --arg head "$main" --arg version "$VERSION" --arg query "$query" '
-      select(length==5) | {query:$query,variables:{input:{branch:{repositoryNameWithOwner:$repo,branchName:"main"},
+    done | jq -esc --arg repo "$GITHUB_REPOSITORY" --arg head "$main" --arg branch "$branch" --arg version "$VERSION" --arg query "$query" '
+      select(length==5) | {query:$query,variables:{input:{branch:{repositoryNameWithOwner:$repo,branchName:$branch},
         expectedHeadOid:$head,message:{headline:("chore: release v"+$version)},fileChanges:{additions:.}}}}'
   )
-  # A push can also race the mutation itself. Only retry a stale head, and
-  # re-check the full range and tags before proposing another parent.
-  status=0
-  response=$(gh api graphql --input - <<<"$payload") || status=$?
-  if jq -e '.errors | length > 0 and all(.[]; .type == "STALE_DATA")' <<<"$response" >/dev/null; then
-    git fetch --quiet origin refs/heads/main
-    [[ "$(git rev-parse FETCH_HEAD)" != "$main" ]] || exit 1
-    exec bash "$0"
-  fi
-  [[ $status == 0 ]]
+  response=$(gh api graphql --input - <<<"$payload")
   oid=$(jq -er 'select(.errors == null) | .data.createCommitOnBranch.commit |
     select(.signature.isValid and .signature.wasSignedByGitHub) | .oid | select(test("^[a-f0-9]{40}$"))' <<<"$response")
+  git fetch --quiet origin "refs/heads/$branch"
+  [[ "$(git rev-parse FETCH_HEAD)" == "$oid" && "$(git log -1 --format=%P "$oid")" == "$main" ]]
+  git diff --quiet "$oid" -- "${product_paths[@]}"
+  git diff --quiet "$main" "$oid" -- . "${files[@]/#/:(exclude)}"
   git fetch --quiet origin refs/heads/main
-  git merge-base --is-ancestor "$oid" FETCH_HEAD || { echo 'the release commit is not on main' >&2; exit 1; }
+  if [[ "$(git rev-parse FETCH_HEAD)" != "$main" ]]; then
+    exec bash "$0"
+  fi
+  workflow="repos/$GITHUB_REPOSITORY/actions/workflows/pmsec-ci.yml"
+  gh api "$workflow/dispatches" -f ref="$branch" >/dev/null
+  # This branch is unique to the run, attempt and parent. The workflow step bounds the wait.
+  while :; do
+    runs=$(gh api "$workflow/runs?event=workflow_dispatch&branch=$branch&head_sha=$oid")
+    run=$(jq -c --arg oid "$oid" --arg branch "$branch" --arg repo "$GITHUB_REPOSITORY" '
+      [.workflow_runs[] | select(.head_sha==$oid and .head_branch==$branch and
+       .event=="workflow_dispatch" and .head_repository.full_name==$repo)] | first' <<<"$runs")
+    if [[ $(jq -r .status <<<"$run") == completed ]]; then break; fi
+    sleep 15
+  done
+  run_id=$(jq -er 'select(.conclusion=="success") | .id | numbers' <<<"$run")
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" |
+    jq -e --arg oid "$oid" '
+      .total_count == 4 and (.jobs | length == 4) and
+      all(.jobs[]; .head_sha==$oid and .conclusion=="success") and
+      ([.jobs[].name] | sort) == (["quality","quality-gate","reproducible-pypi","ports (hikae-2vcpu-ubuntu-2404)"] | sort)' >/dev/null
+  git fetch --quiet origin refs/heads/main
+  if [[ "$(git rev-parse FETCH_HEAD)" != "$main" ]]; then
+    exec bash "$0"
+  fi
+  # No force or bypass. A concurrent update rejects the non-fast-forward push.
+  git push origin "$oid:refs/heads/main"
+  git fetch --quiet origin refs/heads/main
+  git merge-base --is-ancestor "$oid" FETCH_HEAD
+  signed_by_github "$oid"
+
 fi
 
 # main already contains the commit, so a later push to main does not affect these tags.

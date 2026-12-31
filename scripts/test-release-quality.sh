@@ -10,6 +10,7 @@ paths=$(sed -n '/^  push:$/,/^  pull_request:$/p' "$workflow" | sed -n "s/^     
 grep -Fq "github.event.workflow_run.event == 'push'" .github/workflows/pmsec-release.yml
 grep -Fq "if: steps.commit.outputs.superseded != 'true'" .github/workflows/pmsec-release.yml
 
+guard=$PWD/scripts/release-quality.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -31,6 +32,10 @@ if product_changed "$before" "$maintenance"; then
   echo "maintenance-only changes must not release" >&2
   exit 1
 fi
+if BEFORE=$before GITHUB_SHA=$maintenance GITHUB_REF=refs/heads/main bash "$guard"; then
+  echo "maintenance-only push passed the release guard" >&2
+  exit 1
+fi
 for dir in node python bash powershell conformance; do
   before=$(git rev-parse HEAD)
   mkdir -p "$dir"
@@ -45,20 +50,10 @@ if product_changed "$maintenance" ffffffffffffffffffffffffffffffffffffffff 2>/de
   exit 1
 fi
 
-GITHUB_REPOSITORY=owner/repo
-GITHUB_SHA=$(git rev-parse HEAD)
-gh() { printf '%s\n' "$response"; return "${api_status:-0}"; }
-good=$(jq -nc --arg sha "$GITHUB_SHA" '{id:1,head_sha:$sha,app:{id:6070083},name:"Treewitness",status:"completed",conclusion:"success"}')
-response=$(jq -nc --argjson run "$good" '{check_runs:[]},{check_runs:[$run]}')
-verified
-api_status=1
-if verified; then exit 1; fi
-api_status=0
-response='{"check_runs":[]}'
-if verified; then exit 1; fi
-for change in '{"app":{"id":1}}' '{"head_sha":"other"}' '{"name":"other"}' '{"status":"in_progress"}' '{"conclusion":"failure"}'; do
-  response=$(jq -nc --argjson run "$good" --argjson change "$change" '{check_runs:[$run + $change]}')
-  if verified; then echo "accepted $change" >&2; exit 1; fi
-done
-response=$(jq -nc --argjson run "$good" '{check_runs:[$run + {id:2,conclusion:"failure"}]},{check_runs:[$run]}')
-if verified; then echo "accepted stale success" >&2; exit 1; fi
+head=$(git rev-parse HEAD)
+BEFORE=$maintenance GITHUB_SHA=$head GITHUB_REF=refs/heads/main bash "$guard"
+if BEFORE=$maintenance GITHUB_SHA=$head GITHUB_REF=refs/heads/other bash "$guard" ||
+   BEFORE=$maintenance GITHUB_SHA=$maintenance GITHUB_REF=refs/heads/main bash "$guard"; then
+  echo "wrong branch or mismatched checkout passed the release guard" >&2
+  exit 1
+fi

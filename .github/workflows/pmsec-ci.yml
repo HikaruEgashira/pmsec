@@ -17,9 +17,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      checks: read
-    outputs:
-      verified: ${{ steps.verify.outputs.verified }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,11 +25,9 @@ jobs:
       - run: bash scripts/test-release-quality.sh
       - run: bash scripts/test-commit-release.sh
       - run: bash scripts/test-verify-published.sh
-      - name: Check the main push and look up its Treewitness result
+      - name: Require product changes in the main push
         if: github.event_name == 'push'
-        id: verify
         env:
-          GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: bash scripts/release-quality.sh
   reproducible-pypi:
@@ -64,12 +59,11 @@ jobs:
           diff -qr "$first" "$second"
   ports:
     needs: quality
-    if: needs.quality.outputs.verified != 'true'
     timeout-minutes: 20
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
+    # A release candidate must not wait for the runner dispatching its CI.
+    runs-on: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/pmsec-')) && 'ubuntu-24.04-arm' || matrix.os }}
     strategy:
       matrix:
         os: [hikae-2vcpu-ubuntu-2404]
@@ -160,7 +154,7 @@ jobs:
           exit "$failed"
 
   quality-gate:
-    if: always() && github.event_name == 'pull_request'
+    if: always()
     needs: [quality, reproducible-pypi, ports]
     permissions: {}
     runs-on: ubuntu-24.04
@@ -168,8 +162,4 @@ jobs:
       - name: Require every check to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ' ' ) }}
-        run: |
-          for result in $RESULTS; do
-            test "$result" = success || exit 1
-          done
-          test -n "$RESULTS"
+        run: test "$RESULTS" = "success success success"

@@ -19,7 +19,7 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.conclusion == 'success')
-    timeout-minutes: 10
+    timeout-minutes: 55
     runs-on: hikae-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,9 +60,9 @@ jobs:
           perl -pi -e 's/^(PMSEC_VERSION=")[^"]+/${1}'"$VERSION"'/' bash/pmsec
           perl -pi -e "s/(PmsecVersion = ')[^']+/\${1}$VERSION/" powershell/pmsec.ps1
           (cd python && uv lock --quiet)
-      - name: Sign the version commit on GitHub and push both tags
+      - name: Verify the signed version candidate before fast-forwarding main and tagging
         id: commit
-        timeout-minutes: 5
+        timeout-minutes: 40
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}

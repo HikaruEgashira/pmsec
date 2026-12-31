@@ -63,14 +63,15 @@ uvx --index https://pypi.org/simple --exclude-newer-package pmsec=2099-01-01 pms
 Tracking: [Issue #159](https://github.com/HikaruEgashira/pmsec/issues/159).
 
 `pmsec ci` runs on pushes to `main` that change `node/`, `python/`, `bash/`, `powershell/`
-or `conformance/`. It checks the push diff and accepts the latest successful, completed
-`Treewitness` check from App 6070083 for that exact commit. If the latest result is missing,
-pending or unsuccessful, Actions runs the full platform and conformance matrix instead.
-Pull requests and manual CI runs always use the matrix and cannot trigger an automatic release.
+or `conformance/`. It checks the push diff and requires all three jobs to pass:
+release safeguards, reproducible Python builds, and the full port and conformance tests.
+Pull requests and manual CI runs use the same tests and cannot trigger an automatic release.
 
 `pmsec release` starts via `workflow_run` after that main push passes CI, or by explicit
-release dispatch on main. It updates the
-shared version in a GitHub-signed commit on `main`, then atomically pushes the
+release dispatch on main. It creates a GitHub-signed version commit on a separate branch,
+dispatches CI for that exact commit, and fast-forwards main only after the full suite succeeds.
+If main advances, the release rechecks the intervening changes. It confirms the signed
+candidate is on main before atomically pushing the
 `pmsec-node-v<version>` and `pmsec-py-v<version>` tags at that commit. A new package tag push starts that package's publisher; each publisher
 checks out the event's commit SHA and rejects a tag, input, or package-version mismatch. An
 automatic release starts from the successful CI head SHA. Manual dispatch is limited to main.

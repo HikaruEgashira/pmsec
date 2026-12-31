@@ -15,7 +15,33 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1 $2" == 'api graphql' ]]
+[[ "$1" == api ]]
+case "$2" in
+  repos/owner/repo/actions/workflows/pmsec-ci.yml/dispatches)
+    [[ "$3" == -f && "$4" == ref=release/pmsec-* ]]
+    echo "${4#ref=}" > "$CASE/dispatched"; exit ;;
+  repos/owner/repo/actions/workflows/pmsec-ci.yml/runs*)
+    oid=$(cat "$CASE/proposal")
+    branch=$(cat "$CASE/dispatched")
+    [[ "$*" == *"head_sha=$oid"* && "$*" == *"branch=$branch"* ]]
+    result=success
+    if [[ -e "$CASE/bad-ci" ]]; then result=failure; fi
+    jq -n --arg sha "$oid" --arg b "$branch" --arg result "$result" '
+      {workflow_runs:[{id:7,status:"completed",conclusion:$result,event:"workflow_dispatch",
+      head_sha:$sha,head_branch:$b,head_repository:{full_name:"owner/repo"}}]}'
+    exit ;;
+  repos/owner/repo/actions/runs/7/jobs*)
+    oid=$(cat "$CASE/proposal")
+    if [[ -e "$CASE/wrong-head" ]]; then oid=other; fi
+    result=success
+    if [[ -e "$CASE/skipped" ]]; then result=skipped; fi
+    jq -n --arg sha "$oid" --arg result "$result" '
+      {total_count:4,jobs:(["quality","quality-gate","reproducible-pypi","ports (hikae-2vcpu-ubuntu-2404)"] |
+       map({name:.,head_sha:$sha,conclusion:(if .=="quality" then $result else "success" end)}))}'
+    exit ;;
+  graphql) ;;
+  *) exit 1 ;;
+esac
 signed=$([[ -e "$CASE/unsigned" ]] && echo false || echo true)
 if [[ "${3-}" != --input ]]; then
   for arg in "$@"; do [[ $arg != oid=* ]] || oid=${arg#oid=}; done
@@ -26,6 +52,9 @@ fi
 [[ ! -e "$CASE/refuse" ]] || exit 1
 input=$(cat)
 head=$(jq -r .variables.input.expectedHeadOid <<< "$input")
+branch=$(jq -er .variables.input.branch.branchName <<< "$input")
+[[ "$branch" == release/pmsec-* ]]
+[[ "$(git -C "$CASE/origin" rev-parse "$branch")" == "$head" ]]
 if [[ -e "$CASE/race" ]]; then
   path=$(cat "$CASE/race")
   rm "$CASE/race"
@@ -33,25 +62,43 @@ if [[ -e "$CASE/race" ]]; then
   git -C "$CASE/seed" add -- "$path"
   git -C "$CASE/seed" commit -qm race
   git -C "$CASE/seed" push -q "$CASE/origin" main
-  echo '{"errors":[{"type":"STALE_DATA"}]}'
-  exit 1
+  true
 fi
-[[ "$(git -C "$CASE/origin" rev-parse main)" == "$head" ]] || { echo '{"errors":[{}]}'; exit 1; }
-echo commit >> "$CASE/mutations"
+
+if [[ "$(git -C "$CASE/origin" rev-parse main)" == "$head" ]]; then echo commit >> "$CASE/mutations"; fi
 clone=$(mktemp -d "$CASE/clone.XXXXXX")
-git clone -q "$CASE/origin" "$clone"
+git clone -q -b "$branch" "$CASE/origin" "$clone"
 jq -c '.variables.input.fileChanges.additions[]' <<< "$input" | while read -r file; do
   jq -r .contents <<< "$file" | base64 --decode > "$clone/$(jq -r .path <<< "$file")"
 done
 git -C "$clone" commit -qa --allow-empty -m "$(jq -r .variables.input.message.headline <<< "$input")"
 oid=$(git -C "$clone" rev-parse HEAD)
-[[ ! -e "$CASE/advance" ]] || git -C "$clone" commit -q --allow-empty -m later
-git -C "$clone" push -q origin HEAD:main
-[[ ! -e "$CASE/lose-response" ]] || exit 1
+git -C "$clone" push -q origin "HEAD:$branch"
+echo "$oid" > "$CASE/proposal"
 jq -n --arg oid "$oid" --argjson signed "$signed" \
   '{data:{createCommitOnBranch:{commit:{oid:$oid,signature:{isValid:true,wasSignedByGitHub:$signed}}}}}'
 GH
 chmod +x "$work/bin/gh"
+REAL_GIT=$(command -v git)
+export REAL_GIT
+cat > "$work/bin/git" <<'GIT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == "push origin "*:refs/heads/main ]]; then
+  [[ ! -e "$CASE/protected" ]] || exit 1
+  "$REAL_GIT" "$@"
+  if [[ -e "$CASE/advance" ]]; then
+    clone=$(mktemp -d "$CASE/advance.XXXXXX")
+    git clone -q "$CASE/origin" "$clone"
+    git -C "$clone" commit -q --allow-empty -m later
+    git -C "$clone" push -q origin HEAD:main
+  fi
+  [[ ! -e "$CASE/lose-response" ]] || exit 1
+  exit 0
+fi
+exec "$REAL_GIT" "$@"
+GIT
+chmod +x "$work/bin/git"
 export PATH="$work/bin:$PATH"
 
 start() {
@@ -74,6 +121,7 @@ start() {
 # Calls with the same RUN are re-runs of one workflow run; another RUN is a new one.
 release() {
   local run
+  export GITHUB_RUN_ATTEMPT=$((${GITHUB_RUN_ATTEMPT:-0}+1))
   export GITHUB_RUN_ID=${RUN:-1}
   export GITHUB_OUTPUT="$CASE/output"
   : >"$GITHUB_OUTPUT"
@@ -127,6 +175,14 @@ strand() {
   [[ "$commit" != "$base" ]]
   untagged
 }
+
+for failure in bad-ci protected wrong-head skipped; do
+  start "$failure does not publish"
+  touch "$CASE/$failure"
+  fails release "$base"
+  untagged
+  [[ "$(origin rev-parse main)" == "$base" && ! -e "$CASE/dispatch" ]]
+done
 
 start 'a normal release tags the signed commit'
 release "$base"; mutations 1; tagged_at "$(origin rev-parse main)"
