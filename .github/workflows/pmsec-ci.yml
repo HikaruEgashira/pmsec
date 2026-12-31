@@ -82,22 +82,14 @@ jobs:
             cmp "$first"/*."$suffix" "$second"/*."$suffix"
           done
           diff -qr "$first" "$second"
-  node:
+  ports:
     needs: quality
     if: needs.quality.outputs.verified != 'true'
-    timeout-minutes: 10
+    timeout-minutes: 20
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
     # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [hikae-2vcpu-ubuntu-2404]
-        node: [22, 24]
-    defaults:
-      run:
-        working-directory: node
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'hikae-2vcpu-ubuntu-2404' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
@@ -106,87 +98,24 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
-          node-version: ${{ matrix.node }}
-      - timeout-minutes: 5
+          package-manager-cache: false
+          node-version: 22
+      - name: Test Node.js 22
+        working-directory: node
+        timeout-minutes: 5
         run: node --test
-  python:
-    needs: quality
-    if: needs.quality.outputs.verified != 'true'
-    timeout-minutes: 10
-    # Fork PRs must never reach the self-hosted runner (arbitrary code from
-    # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [hikae-2vcpu-ubuntu-2404]
-        python: ['3.10', '3.11', '3.12', '3.13']
-    defaults:
-      run:
-        working-directory: python
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
-          persist-credentials: false
+          package-manager-cache: false
+          node-version: 24
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.0.0
+        timeout-minutes: 5
+        with:
+          python-version: '3.12'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 5
-      - name: pytest
-        timeout-minutes: 5
-        env:
-          PY_VERSION: ${{ matrix.python }}
-        run: uv run --python "$PY_VERSION" --with pytest pytest -q
-  bash:
-    needs: quality
-    if: needs.quality.outputs.verified != 'true'
-    timeout-minutes: 10
-    # Fork PRs must never reach the self-hosted runner (arbitrary code from
-    # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [hikae-2vcpu-ubuntu-2404]
-    defaults:
-      run:
-        working-directory: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-      - name: bash --version
-        timeout-minutes: 1
-        run: bash --version
-      - name: test
-        timeout-minutes: 5
-        run: bash test/test.sh
-  powershell:
-    needs: quality
-    if: needs.quality.outputs.verified != 'true'
-    timeout-minutes: 15
-    # Fork PRs must never reach the self-hosted runner (arbitrary code from
-    # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: hikae-2vcpu-ubuntu-2404, shell: pwsh }
-    defaults:
-      run:
-        working-directory: powershell
-        shell: ${{ matrix.shell }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-      - name: Install PowerShell (hikae-2vcpu-ubuntu-2404)
-        if: matrix.os == 'hikae-2vcpu-ubuntu-2404'
+      - name: Install PowerShell
         timeout-minutes: 10
         shell: bash
         working-directory: .
@@ -210,59 +139,39 @@ jobs:
           tar -xzf "$work/powershell.tar.gz" -C "$work"
           chmod +x "$work/pwsh"
           echo "$work" >> "$GITHUB_PATH"
-          "$work/pwsh" -NoLogo -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
-      - name: shell version
-        timeout-minutes: 1
-        run: $PSVersionTable | Format-List
-      - name: test
-        timeout-minutes: 5
-        run: ${{ matrix.shell }} -NoProfile -File test/test.ps1
-      # Reuses the pwsh installed above so the cross-port contract covers this port too.
-      - name: conformance
-        timeout-minutes: 5
-        shell: bash
-        working-directory: .
-        run: python3 conformance/run.py --impl powershell
-  conformance:
-    needs: quality
-    if: needs.quality.outputs.verified != 'true'
-    timeout-minutes: 10
-    # Fork PRs must never reach the self-hosted runner (arbitrary code from
-    # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
-    # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: hikae-2vcpu-ubuntu-2404, impl: bash }
-          - { os: hikae-2vcpu-ubuntu-2404, impl: node }
-          - { os: hikae-2vcpu-ubuntu-2404, impl: python }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.impl == 'node'
-        timeout-minutes: 5
-        with:
-          node-version: 24
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.0.0
-        timeout-minutes: 5
-        with:
-          python-version: '3.12'
-      - name: test conformance runner
+          "$work/pwsh" -NoLogo -NoProfile -Version
+      - name: Test conformance runner
         timeout-minutes: 2
         run: python3 -m unittest discover -s conformance -p 'test_*.py' -v
+      - name: Test all ports on Linux
+        timeout-minutes: 10
         shell: bash
-      - name: run conformance
-        timeout-minutes: 5
-        env:
-          IMPL: ${{ matrix.impl }}
         run: |
-          if [ "$IMPL" = "python" ]; then
-            export PYTHONPATH="$PWD/python/src"
-          fi
-          python3 conformance/run.py --impl "$IMPL"
+          set -euo pipefail
+          # Collect every exit status, including failures before the last wait.
+          pids=()
+          (cd node && node --test) &
+          pids+=("$!")
+          (cd bash && bash test/test.sh) &
+          pids+=("$!")
+          (cd powershell && pwsh -NoProfile -File test/test.ps1) &
+          pids+=("$!")
+          for version in 3.10 3.11 3.12 3.13; do
+            (cd python && uv run --isolated --frozen --python "$version" --with pytest pytest -q) &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          exit "$failed"
+      - name: Check cross-port conformance
+        timeout-minutes: 10
         shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for impl in bash node python powershell; do
+            python3 conformance/run.py --impl "$impl" || failed=1
+          done
+          exit "$failed"
