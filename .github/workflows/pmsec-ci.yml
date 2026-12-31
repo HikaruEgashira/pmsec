@@ -10,26 +10,6 @@ on:
       - 'powershell/**'
       - 'conformance/**'
   pull_request:
-    paths:
-      - 'node/**'
-      - 'python/**'
-      - 'bash/**'
-      - 'powershell/**'
-      - 'conformance/**'
-      - '.github/workflows/pmsec-ci.yml'
-      - '.github/workflows/pmsec-release.yml'
-      - '.github/workflows/pmsec-release-npm.yml'
-      - '.github/workflows/pmsec-release-pypi.yml'
-      - 'scripts/release-quality.sh'
-      - 'scripts/test-release-quality.sh'
-      - 'scripts/commit-release.sh'
-      - 'scripts/release-version.sh'
-      - 'scripts/select-release.sh'
-      - 'scripts/test-commit-release.sh'
-      - 'scripts/verify-published.sh'
-      - 'scripts/test-verify-published.sh'
-      - 'scripts/build-pypi.sh'
-      - '.github/pypi/requirements.txt'
 permissions: {}
 jobs:
   quality:
@@ -178,3 +158,18 @@ jobs:
             python3 conformance/run.py --impl "$impl" || failed=1
           done
           exit "$failed"
+
+  quality-gate:
+    if: always() && github.event_name == 'pull_request'
+    needs: [quality, reproducible-pypi, ports]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ' ) }}
+        run: |
+          for result in $RESULTS; do
+            test "$result" = success || exit 1
+          done
+          test -n "$RESULTS"
