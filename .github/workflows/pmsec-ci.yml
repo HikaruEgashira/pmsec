@@ -89,7 +89,10 @@ jobs:
     # Fork PRs must never reach the self-hosted runner (arbitrary code from
     # untrusted contributors). PR events use a GitHub-hosted arm64 runner;
     # main and manual runs use the self-hosted one.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'hikae-2vcpu-ubuntu-2404' }}
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || matrix.os }}
+    strategy:
+      matrix:
+        os: [hikae-2vcpu-ubuntu-2404]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
