@@ -20,7 +20,7 @@ git config user.name fixture
 git config user.email fixture@example.invalid
 git commit --allow-empty -qm base
 before=$(git rev-parse HEAD)
-for file in README.md docs/THREAT_MODEL.md .github/local-runs/quality \
+for file in README.md docs/THREAT_MODEL.md \
   .github/workflows/pmsec-{ci,release}.yml scripts/{test-,}release-quality.sh; do
   mkdir -p "$(dirname "$file")"
   touch "$file"
